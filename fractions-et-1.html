@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <!--
   Les fractions et le nombre 1 — Plus petite, égale ou plus grande que 1 ? (CM2)
+  v1.2 (13/12/2026) : Mode Parent unique : réglages, historique, analyse, rapport et données dans l’onglet « Ce jeu » de l’Espace Parent du hub ; le code du hub remplace le code de ce jeu.
   v1.1 (05/12/2026) : joueurs centralisés
     - l’enfant choisi sur l’accueil du hub (liste Firebase, via hub-commun.js v1.3 / HubJoueur) est reconnu :
       il est créé automatiquement dans ce jeu et la partie démarre sans écran « Qui joue ? »
@@ -18,7 +19,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="hub-parent" content="propre">
+<meta name="hub-parent" content="partage">
 <meta name="hub" content='{"titre":"Les fractions et le nombre 1","texte":"Plus petite, égale ou plus grande que 1 ? Range les fractions dans le bon panier !","emoji":"🍕","couleur":"violet","section":"entrainement","etiquette":"Fractions","bouton":"▶ Jouer"}'>
 <title>Les fractions et le nombre 1</title>
 <style>
@@ -231,7 +232,7 @@
 <div class="app">
   <header class="haut">
     <span class="titre">🍕 Les fractions et le nombre 1</span>
-    <span class="badge-version">v1.1</span>
+    <span class="badge-version">v1.2</span>
   </header>
 
   <!-- ===== CHOIX DU JOUEUR ===== -->
@@ -404,7 +405,7 @@
     <button class="btn btn-ghost btn-large" onclick="ecranJoueur()">← Quitter le Mode Parent</button>
   </section>
 
-  <footer class="pied">Les fractions et le nombre 1 · v1.1 · données enregistrées sur cet appareil uniquement</footer>
+  <footer class="pied">Les fractions et le nombre 1 · v1.2 · données enregistrées sur cet appareil uniquement</footer>
 </div>
 
 <div class="voile" id="voile"><div class="modale" id="modale"></div></div>
@@ -416,7 +417,7 @@
 /* ============================================================
    CONSTANTES
    ============================================================ */
-const VERSION = "v1.1";
+const VERSION = "v1.2";
 const NB = " ";
 const CLES = {J:"frac1_v1_joueurs", S:"frac1_v1_sessions", C:"frac1_v1_code", R:"frac1_v1_reglages"};
 const NOMS_NIVEAU = {1:"Le bon panier", 2:"Le bon signe", 3:"Je fabrique", 4:"Défi éclair"};
@@ -1282,5 +1283,31 @@ function init(){
 document.addEventListener("DOMContentLoaded", init);
 </script>
 <script src="hub-commun.js"></script>
+<!-- v1.2 : Mode Parent unique — le cadenas du hub ouvre l'Espace Parent commun ; les réglages de ce jeu y sont dans l'onglet « Ce jeu » -->
+<script>
+(function(){
+  "use strict";
+  if(!window.HubParent || !window.HubParent.ajouterOnglet) return;   /* sans le hub : l'ancien Mode Parent reste inchangé */
+  var st = document.createElement("style");
+  st.textContent = ".voile,#toast{z-index:2147483646!important}.lien-parent{display:none!important}";   /* modales et messages au-dessus de l'Espace Parent */
+  document.head.appendChild(st);
+  var ecran = document.getElementById("ecran-parent"), carte = ecran && ecran.querySelector(".carte");
+  if(!carte) return;
+  var h2 = carte.querySelector("h2"); if(h2) h2.style.display = "none";
+  /* le code de ce jeu est remplacé par le code du hub */
+  Array.prototype.forEach.call(carte.querySelectorAll("h3"), function(h){ if(/Changer le code/i.test(h.textContent)) h.style.display = "none"; });
+  ["nc-code1","nc-code2"].forEach(function(id){ var c = document.getElementById(id); if(c && c.parentNode) c.parentNode.style.display = "none"; });
+  Array.prototype.forEach.call(document.querySelectorAll("[onclick='changerCode()']"), function(b){ b.style.display = "none"; });
+  Array.prototype.forEach.call(ecran.querySelectorAll("button"), function(b){ if(/Quitter le Mode Parent/.test(b.textContent)) b.style.display = "none"; });
+  window.HubParent.ajouterOnglet({ titre: "Les fractions", icone: "🍕", rendre: function(zone){
+    zone.appendChild(carte);
+    try { ongletParent("reglages"); } catch(e) {}
+  }});
+  window.ouvrirParent = function(){
+    try { if(typeof arreterChrono === "function") arreterChrono(); } catch(e) {}
+    window.HubParent.ouvrir();
+  };
+})();
+</script>
 </body>
 </html>

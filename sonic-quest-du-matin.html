@@ -1,5 +1,6 @@
 <!DOCTYPE html>
-<!-- Sonic Quest du Matin — v4.2 — 05/12/2026
+<!-- Sonic Quest du Matin — v4.3 — 13/12/2026
+     v4.3 : Mode Parent unique : le cadenas du hub ouvre l’Espace Parent commun ; tâches, joueurs, historique, analyse, rapport et données de ce jeu sont dans l’onglet « Ce jeu » ; le code du hub remplace le code de ce jeu (l’onglet Réglages, qui ne servait qu’à changer ce code, est masqué) ; rien ne change pour l’enfant.
      v4.2 : joueurs centralisés — la liste des joueurs (tâches partagées) vient de l’accueil du hub (HubJoueur, Firebase) ;
             plus besoin de créer les enfants ici (hors du hub : fonctionnement inchangé)
      v4.1 : intégration de hub-commun.js (barre « ← Retour aux jeux » commune au hub) ;
@@ -21,7 +22,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="hub-parent" content="propre">
+<meta name="hub-parent" content="partage">
 <title>Sonic Quest du Matin</title>
 <style>
   :root{
@@ -266,7 +267,7 @@
 
   <footer>
     <button class="btn-parent" id="btnModeParent">👨‍👩‍👧 Mode Parent</button>
-    <div class="version">Sonic Quest du Matin — v4.2</div>
+    <div class="version">Sonic Quest du Matin — v4.3</div>
   </footer>
 </div>
 
@@ -336,7 +337,7 @@
 <script>
 (function(){
 
-  const VERSION = "4.2";
+  const VERSION = "4.3";
 
   const TACHES_PAR_DEFAUT = [
     {id:"table", icone:"🍽️", nom:"Débarrasser et nettoyer la table du petit-déj", groupe:"matin"},
@@ -1228,5 +1229,46 @@
 </script>
 <!-- hub-commun : barre « Retour aux jeux » du hub -->
 <script src="hub-commun.js"></script>
+<!-- v4.3 : Mode Parent unique — le cadenas du hub ouvre l'Espace Parent commun ; les réglages de ce jeu y sont dans l'onglet « Ce jeu » -->
+<script>
+(function(){
+  "use strict";
+  if(!window.HubParent || !window.HubParent.ajouterOnglet) return;   /* sans le hub : l'ancien Mode Parent reste inchangé */
+  var $ = function(id){ return document.getElementById(id); };
+  var st = document.createElement("style");
+  st.textContent = ".overlay,.toast,#toast{z-index:2147483646!important}#btnModeParent{display:none!important}";   /* fenêtres de confirmation au-dessus de l'Espace Parent */
+  document.head.appendChild(st);
+  var fen = $("overlayParent"), carte = fen && fen.querySelector(".modale"), quitter = $("btnQuitterParent");
+  if(!carte) return;
+  var h3 = carte.querySelector("h3"); if(h3) h3.style.display = "none";
+  if(quitter) quitter.style.display = "none";
+  var ongReg = carte.querySelector('[data-onglet="reglages"]'); if(ongReg) ongReg.style.display = "none";   /* cet onglet ne contenait que le changement de code */
+  /* le code de ce jeu est remplacé par le code du hub : rubrique « Changer le code parent » masquée dans Réglages */
+  var contenu = $("contenuParent");
+  function masquerCode(){
+    if(!contenu) return;
+    Array.prototype.forEach.call(contenu.querySelectorAll(".titre-p"), function(t){
+      if(!/Changer le code/i.test(t.textContent)) return;
+      var e = t; while(e){ var s = e.nextElementSibling; e.style.display = "none"; if(!s || s.classList.contains("titre-p")) break; e = s; }
+    });
+  }
+  if(contenu && window.MutationObserver) new MutationObserver(masquerCode).observe(contenu, { childList: true });
+  var ouvert = false;
+  window.HubParent.ajouterOnglet({ titre: "Sonic Quest du Matin", icone: "🦔", rendre: function(zone){
+    zone.appendChild(carte); ouvert = true;
+    var b = carte.querySelector('[data-onglet="taches"]'); if(b) b.click();
+  }});
+  /* à la fermeture de l'Espace Parent : l'appli se redessine comme avec son ancien bouton « Quitter » */
+  var fond = document.querySelector(".hubc-fond");
+  function surveillerFond(){
+    fond = fond || document.querySelector(".hubc-fond"); if(!fond || !window.MutationObserver) return;
+    new MutationObserver(function(){ if(ouvert && !fond.classList.contains("on")){ ouvert = false; if(quitter) quitter.click(); } }).observe(fond, { attributes: true, attributeFilter: ["class"] });
+  }
+  if(fond) surveillerFond(); else document.addEventListener("DOMContentLoaded", surveillerFond);
+  var btn = $("btnModeParent");
+  if(btn) btn.onclick = function(){ window.HubParent.ouvrir(); };
+})();
+</script>
+
 </body>
 </html>

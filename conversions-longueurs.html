@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <!--
   Conversions de longueurs — Le tableau des longueurs (CM1/CM2)
+  v1.5 (13/12/2026) : Mode Parent unique : réglages, historique, analyse, rapport et données dans l’onglet « Ce jeu » de l’Espace Parent du hub ; le code du hub remplace le code de ce jeu.
   v1.4 (05/12/2026) : joueurs centralisés
     - l’enfant choisi sur l’accueil du hub (liste Firebase, hub-commun.js / HubJoueur) est reconnu :
       créé automatiquement dans ce jeu, partie lancée sans écran « Qui joue ? »
@@ -31,7 +32,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="hub-parent" content="propre">
+<meta name="hub-parent" content="partage">
 <meta name="hub" content='{"titre":"Le tableau des longueurs","texte":"Convertis km, m, cm, mm… avec le tableau de conversion et deviens le champion !","emoji":"📏","couleur":"orange","section":"entrainement","etiquette":"Conversions","bouton":"▶ Jouer"}'>
 <title>Conversions de longueurs — Le tableau</title>
 <style>
@@ -244,7 +245,7 @@
 <div class="app">
   <header class="haut">
     <span class="titre">📏 Le tableau des longueurs</span>
-    <span class="badge-version">v1.4</span>
+    <span class="badge-version">v1.5</span>
   </header>
 
   <!-- ===== CHOIX DU JOUEUR ===== -->
@@ -419,7 +420,7 @@
     <button class="btn btn-ghost btn-large" onclick="ecranJoueur()">← Quitter le Mode Parent</button>
   </section>
 
-  <footer class="pied">Le tableau des longueurs · v1.4 · données enregistrées sur cet appareil uniquement</footer>
+  <footer class="pied">Le tableau des longueurs · v1.5 · données enregistrées sur cet appareil uniquement</footer>
 </div>
 
 <div class="voile" id="voile"><div class="modale" id="modale"></div></div>
@@ -431,7 +432,7 @@
 /* ============================================================
    CONSTANTES
    ============================================================ */
-const VERSION = "v1.4";
+const VERSION = "v1.5";
 const NB = " ";
 const U = ["km","hm","dam","m","dm","cm","mm"];
 const NOMS_U = {km:"kilomètre", hm:"hectomètre", dam:"décamètre", m:"mètre", dm:"décimètre", cm:"centimètre", mm:"millimètre"};
@@ -1438,5 +1439,31 @@ function init(){
 document.addEventListener("DOMContentLoaded", init);
 </script>
 <script src="hub-commun.js"></script>
+<!-- v1.5 : Mode Parent unique — le cadenas du hub ouvre l'Espace Parent commun ; les réglages de ce jeu y sont dans l'onglet « Ce jeu » -->
+<script>
+(function(){
+  "use strict";
+  if(!window.HubParent || !window.HubParent.ajouterOnglet) return;   /* sans le hub : l'ancien Mode Parent reste inchangé */
+  var st = document.createElement("style");
+  st.textContent = ".voile,#toast{z-index:2147483646!important}.lien-parent{display:none!important}";   /* modales et messages au-dessus de l'Espace Parent */
+  document.head.appendChild(st);
+  var ecran = document.getElementById("ecran-parent"), carte = ecran && ecran.querySelector(".carte");
+  if(!carte) return;
+  var h2 = carte.querySelector("h2"); if(h2) h2.style.display = "none";
+  /* le code de ce jeu est remplacé par le code du hub */
+  Array.prototype.forEach.call(carte.querySelectorAll("h3"), function(h){ if(/Changer le code/i.test(h.textContent)) h.style.display = "none"; });
+  ["nc-code1","nc-code2"].forEach(function(id){ var c = document.getElementById(id); if(c && c.parentNode) c.parentNode.style.display = "none"; });
+  Array.prototype.forEach.call(document.querySelectorAll("[onclick='changerCode()']"), function(b){ b.style.display = "none"; });
+  Array.prototype.forEach.call(ecran.querySelectorAll("button"), function(b){ if(/Quitter le Mode Parent/.test(b.textContent)) b.style.display = "none"; });
+  window.HubParent.ajouterOnglet({ titre: "Le tableau des longueurs", icone: "📏", rendre: function(zone){
+    zone.appendChild(carte);
+    try { ongletParent("reglages"); } catch(e) {}
+  }});
+  window.ouvrirParent = function(){
+    try { if(typeof arreterChrono === "function") arreterChrono(); } catch(e) {}
+    window.HubParent.ouvrir();
+  };
+})();
+</script>
 </body>
 </html>

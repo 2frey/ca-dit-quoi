@@ -1,11 +1,15 @@
 <!DOCTYPE html>
 <!--
-  PAGE D'ACCUEIL (VERSION EN LIGNE) — Mes jeux pour apprendre
+  PAGE D'ACCUEIL (VERSION EN LIGNE) — Ça dit quoi ? (anciennement « Mes jeux pour apprendre »)
   Cette copie ne contient PAS l'Espace adulte : elle est destinée au dépôt GitHub public.
   La version complète est dans « index-complet-local.html » (à garder sur votre PC).
   HISTORIQUE DES VERSIONS
   | Version | Date       | Modifications                                                                  |
   |---------|------------|--------------------------------------------------------------------------------|
+  | 5.5     | 2026-12-14 | Nouveau nom du hub : « Ça dit quoi ? » (titre, pied de page, nom du raccourci |
+  |         |            | sur l'écran d'accueil de la tablette). Adresse : 2frey.github.io/ca-dit-quoi/ |
+  | 5.4     | 2026-12-13 | Mode Parent sur l'accueil (hub-commun.js v2.0) : tous les jeux affichés avec    |
+  |         |            | les pastilles des enfants à toucher pour montrer / cacher un jeu.              |
   | 5.3     | 2026-12-06 | Ajout de la carte « Défi Devoirs » (defi-devoirs.html)                         |
   | 5.2     | 2026-12-06 | Retrait de « Chrono Devoirs » (chrono-devoirs.html), remplacé par « Défi Devoirs »  |
   | 5.1     | 2026-12-05 | Espace Parent plein écran (maquette B) géré par hub-commun.js v1.4 : onglets   |
@@ -54,9 +58,11 @@
 <meta name="color-scheme" content="light">
 <meta name="theme-color" content="#4B45D6">
 <meta name="hub-parent" content="partage">
-<meta name="description" content="Mes jeux pour apprendre : jeux et évaluations de maths, sciences et méthode pour le CM1 et le CM2.">
+<meta name="description" content="Ça dit quoi ? : jeux et évaluations de maths, sciences et méthode pour le CM1 et le CM2.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%9A%80%3C/text%3E%3C/svg%3E">
-<title>Mes jeux pour apprendre</title>
+<title>Ça dit quoi ?</title>
+<meta name="apple-mobile-web-app-title" content="Ça dit quoi ?">
+<meta name="application-name" content="Ça dit quoi ?">
 <style>
   /* v5.0 : maquette B validée — fond neutre, une couleur douce par onglet, tuiles icône + nom */
   :root{
@@ -154,7 +160,7 @@
     <div id="sections-e" role="tabpanel"></div>
   </main>
 
-  <footer>Mes jeux pour apprendre — v5.3 (en ligne)</footer>
+  <footer>Ça dit quoi&nbsp;? — v5.5 (en ligne)</footer>
 </div>
 
 <script>
@@ -265,6 +271,7 @@
       outilsVisibles(s.id).forEach(function(t){ g.appendChild(creerTuile(t)); });
       z.appendChild(g);
     });
+    if(parentActif() && window.HubParent.decorerAccueil) window.HubParent.decorerAccueil(z);   /* v5.4 : pastilles des enfants */
   }
 
   /* ===================== SUIVI : jours, ouverts aujourd'hui, derniers jeux ===================== */
@@ -364,7 +371,9 @@
     var id = lire(CLE_ACTIF, null);
     return config.joueurs.filter(function(j){ return j.id === id; })[0] || null;
   }
+  function parentActif(){ try{ return !!(window.HubParent && window.HubCommun && window.HubCommun.aCadenas() && window.HubParent.actif()); }catch(e){ return false; } }   /* v5.4 : seulement si le Mode Parent est visible sur cette page */
   function estVisible(t){
+    if(parentActif()) return true;            /* v5.4 : en Mode Parent, tous les jeux sont affichés pour être réglés */
     var j = joueurActif();
     if(!j) return true;
     var a = attributionDe(config, t.href);
@@ -384,7 +393,7 @@
     return THEMES.some(function(x){ return x.id === t; }) ? t : "classique";
   }
   function afficherSelonJoueur(){
-    var aChoisir = config.joueurs.length > 0 && !joueurActif();
+    var aChoisir = !parentActif() && config.joueurs.length > 0 && !joueurActif();
     $("zone-qui-joue").hidden = !aChoisir;
     $("sections-e").hidden = aChoisir;
     if(aChoisir){ $("onglets").hidden = true; construireChoix(); }
@@ -422,10 +431,11 @@
   publierCatalogue();
   afficherSelonJoueur();
   document.addEventListener("hub:joueurs", rechargerConfig);
+  document.addEventListener("hub:parent", afficherSelonJoueur);   /* v5.4 : Mode Parent ouvert / verrouillé */
   window.addEventListener("pageshow", function(e){ if(e.persisted){ afficherSelonJoueur(); } });
 })();
 </script>
-<!-- hub-commun v1.4 : bouton Mes jeux + Espace Parent + joueurs centralises -->
+<!-- hub-commun v2.0 : bouton Mes jeux + Mode Parent unique + joueurs centralises -->
 <script src="hub-commun.js"></script>
 </body>
 </html>

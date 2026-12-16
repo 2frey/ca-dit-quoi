@@ -1,5 +1,5 @@
-/* hub-commun.js - VERSION 1.6 (2026-12-05)  [1.6 : liste Quiz Math Foot / Chrono Devoirs (classe/liste) alignee sur les enfants du hub, renommages repercutes ; 1.5 : resultats centralises dans Firebase (collection « resultats »), lus par l'Espace Parent ; 1.4 : Espace Parent plein ecran, onglets en bas (Resume, Enfants, Resultats, Rapport, Reglages), enregistrement automatique ; 1.3 : joueurs centralises Firebase (HubJoueur) ; 1.2 : rapport pour analyse (HubRapport) ; lien d'evitement « Aller au contenu » respecte ; 1.1 : barre « Retour aux jeux »]
-   Partage entre tous les outils du hub « Mes jeux pour apprendre » :
+/* hub-commun.js - VERSION 2.1 (2026-12-14)  [2.1 : nouveau nom du hub « Ça dit quoi ? » dans la barre du haut ; 2.0 : Mode Parent visible (barre ambre + cadre + minutes restantes + bouton Quitter), verrouillage automatique apres 5 min sans geste, edition des jeux de chaque enfant directement sur les tuiles de l'accueil (pastilles), barre d'acces a l'Espace Parent en bas de l'accueil, onglet « Ce jeu » pour les applis (HubParent.ajouterOnglet), compte parent Firebase deconnecte au verrouillage (et non plus a la fermeture du panneau) ; 1.6 : liste Quiz Math Foot / Chrono Devoirs (classe/liste) alignee sur les enfants du hub, renommages repercutes ; 1.5 : resultats centralises dans Firebase (collection « resultats »), lus par l'Espace Parent ; 1.4 : Espace Parent plein ecran, onglets en bas (Resume, Enfants, Resultats, Rapport, Reglages), enregistrement automatique ; 1.3 : joueurs centralises Firebase (HubJoueur) ; 1.2 : rapport pour analyse (HubRapport) ; lien d'evitement « Aller au contenu » respecte ; 1.1 : barre « Retour aux jeux »]
+   Partage entre tous les outils du hub « Ça dit quoi ? » (anciennement « Mes jeux pour apprendre ») :
    1. barre fixe en HAUT avec le bouton « ← Retour aux jeux » (retour au hub) ;
    2. Mode Parent partage (code) pour les outils qui n'ont pas leur propre Mode Parent ;
    3. historique des evaluations (HubHistorique), consultable dans le Mode Parent ;
@@ -13,12 +13,19 @@
    Reglage par page (facultatif) : <meta name="hub-parent" content="propre|partage|aucun">
      propre  = l'outil a son propre Mode Parent -> pas de cadenas partage
      partage = forcer le cadenas partage
-     (absent) = detection automatique (texte « Mode Parent » dans la page)          */
+     (absent) = detection automatique (texte « Mode Parent » dans la page)
+   v2.0 — API pour les applis (Mode Parent unique, plus de code propre a chaque appli) :
+     HubParent.actif()                 -> vrai si le Mode Parent est ouvert (et non expire)
+     HubParent.ouvrir(vue)             -> ouvre l'Espace Parent (vues : jeu, resume, enfants, historique, rapport, reglages)
+     HubParent.ajouterOnglet({titre, icone, rendre(zone)}) -> onglet « Ce jeu » avec les reglages propres a l'appli
+     evenement document « hub:parent » (detail.actif) a chaque ouverture / verrouillage             */
 (function () {
   "use strict";
   if (window.HubCommun) return;
-  var VERSION = "1.6";
+  var VERSION = "2.1";
   var K_HIST = "hub:historique", K_CODE = "hub:codeParent", K_SESS = "hub:parentActif", K_ONG = "hub:parentOnglet", K_RESTER = "hub:parentResterConnecte", K_CATA = "hub:catalogue", MAX = 500;
+  var K_GESTE = "hub:parentDernierGeste", DELAI = 5 * 60000;   /* v2.0 : verrouillage automatique apres 5 min sans geste */
+  var estHubPage = false, vueVoulue = null, ongletJeu = null;
   var enIframe = false;
   try { enIframe = window.self !== window.top; } catch (e) { enIframe = true; }
 
@@ -60,13 +67,36 @@
   };
 
   /* ---------- Mode Parent partage ---------- */
-  function emit() { try { document.dispatchEvent(new CustomEvent("hub:parent", { detail: { actif: Parent.actif() } })); } catch (e) {} majCadenas(); }
+  function emit() { try { document.dispatchEvent(new CustomEvent("hub:parent", { detail: { actif: Parent.actif() } })); } catch (e) {} majModeParent(); }
+  function dernierGeste() { try { return Number(sessionStorage.getItem(K_GESTE)) || 0; } catch (e) { return 0; } }
+  function expire() { var g = dernierGeste(); return !g || Date.now() - g > DELAI; }   /* sans horodatage (session ouverte avant la v2.0) : verrouillé */
+  function geste() { try { if (sessionStorage.getItem(K_SESS) === "1") sessionStorage.setItem(K_GESTE, String(Date.now())); } catch (e) {} }
   var Parent = {
-    actif: function () { try { return sessionStorage.getItem(K_SESS) === "1"; } catch (e) { return false; } },
-    ouvrir: function (vue) { construire(); var c = lire(K_CODE, null); if (vue) ecrire(K_ONG, vue); if (!c) afficher("creer"); else if (!Parent.actif()) afficher("saisir"); else afficher(dernier()); },
-    verrouiller: function () { try { sessionStorage.removeItem(K_SESS); } catch (e) {} emit(); fermer(); }
+    actif: function () { try { return sessionStorage.getItem(K_SESS) === "1" && !expire(); } catch (e) { return false; } },
+    ouvrir: function (vue) {
+      construire(); vueVoulue = vue || null;
+      var c = lire(K_CODE, null); if (vue) ecrire(K_ONG, vue);
+      if (!c) afficher("creer"); else if (!Parent.actif()) afficher("saisir"); else { geste(); afficher(vue || (ongletJeu ? "jeu" : dernier())); }
+    },
+    verrouiller: function () { try { sessionStorage.removeItem(K_SESS); sessionStorage.removeItem(K_GESTE); } catch (e) {} fermer(); emit(); deconnecterParentSiBesoin(); },
+    /* v2.0 : une appli ajoute son onglet « Ce jeu » dans l'Espace Parent commun au lieu d'avoir son propre Mode Parent.
+       o = { titre: "Fractions", icone: "🍕", rendre: function (zone) { ... remplir zone ... } } */
+    ajouterOnglet: function (o) {
+      if (!o || typeof o.rendre !== "function") return;
+      var ic = o.icone || "🎮";
+      ongletJeu = { v: "jeu", i: ic, t: "Ce jeu", titre: ic + " " + (o.titre || "Ce jeu"), rendre: o.rendre };
+      ONGLETS_P = ONGLETS_P.filter(function (x) { return x.v !== "jeu"; });
+      ONGLETS_P.unshift(ongletJeu);
+      if (fond) remplirNav();
+    },
+    decorerAccueil: function (zone) { decorerAccueil(zone); },
+    delaiMinutes: DELAI / 60000
   };
-  function activer() { try { sessionStorage.setItem(K_SESS, "1"); } catch (e) {} emit(); }
+  function activer() { try { sessionStorage.setItem(K_SESS, "1"); sessionStorage.setItem(K_GESTE, String(Date.now())); } catch (e) {} emit(); }
+  function apresDeverrouillage() {
+    if (!Parent.actif()) { afficher("saisir"); msg("Ce navigateur bloque le Mode Parent (stockage de session désactivé, souvent en navigation privée)."); return; }
+    if (estHubPage && !vueVoulue) fermer(); else afficher(vueVoulue || (ongletJeu ? "jeu" : dernier()));
+  }
 
   /* ---------- styles ---------- */
   var CSS = [
@@ -120,7 +150,26 @@
     ".hubc-d ul{margin:4px 0 8px;padding-left:18px}",
     ".hubc-boite textarea{width:100%;box-sizing:border-box;padding:10px;border:2px solid #cbd0e6;border-radius:10px;margin:6px 0;background:#fff;color:#1F2340;font:inherit}",
     ".hubc-boite .hubc-sortie{font:12px/1.4 ui-monospace,Consolas,monospace;height:240px;resize:vertical}.hubc-notes{height:64px}.hubc-case{display:flex;align-items:center;gap:8px;margin:6px 0;font-size:14px}.hubc-case input{width:auto;margin:0}",
-    "@media print{.hubc-bar,.hubc-fond{display:none!important}html.hubc-avec-barre{padding-top:0!important}}"
+    /* v2.0 : Mode Parent bien visible */
+    ".hubc-droite{display:flex;gap:6px;align-items:center}",
+    ".hubc-bar.parent{background:#9A4A06}.hubc-bar.parent .hubc-cadenas{background:#FFF4E2;border-color:#FFF4E2;color:#7A3A00}",
+    ".hubc-quitter{background:#fff;color:#7A3A00;border-color:#fff}.hubc-quitter[hidden]{display:none}",
+    "html.hubc-parent::after{content:'';position:fixed;inset:0;border:5px solid #F59E0B;pointer-events:none;z-index:2147482990}",
+    "html.hubc-parent .tuile{border-style:dashed!important;border-color:#D97706!important}",
+    ".hubc-tuile-case{display:flex;flex-direction:column;gap:6px;min-width:0}.hubc-tuile-case>.tuile{flex:1;width:100%;box-sizing:border-box}",
+    ".hubc-pas{display:flex;flex-wrap:wrap;gap:5px;justify-content:center}",
+    ".hubc-pa{font:800 13px system-ui,'Segoe UI',Arial,sans-serif;min-height:34px;padding:3px 10px;border-radius:17px;border:2px solid #1B7A38;background:#E3F7EA;color:#14532D;cursor:pointer}",
+    ".hubc-pa.off{border-color:#CBD0DC;background:#F3F4F8;color:#7A8099;text-decoration:line-through}",
+    ".hubc-pa-vide{font:700 12.5px system-ui;color:#7A8099}",
+    ".hubc-etat-accueil{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;border-radius:14px;padding:9px 12px;margin:0 auto 14px;max-width:820px;font:700 14px/1.35 system-ui,'Segoe UI',Arial,sans-serif;background:#FFF4E2;color:#7A3A00;border:2px solid #F6D9A8}",
+    ".hubc-etat-accueil.ok{background:#E3F7EA;color:#14532D;border-color:#B7E4C7}",
+    ".hubc-etat-accueil button{font:700 13.5px system-ui;border-radius:12px;border:2px solid currentColor;background:#fff;color:inherit;min-height:36px;padding:0 12px;cursor:pointer}",
+    ".hubc-pied{position:fixed;left:0;right:0;bottom:0;z-index:2147483000;display:flex;background:#fff;border-top:3px solid #F59E0B;padding-bottom:env(safe-area-inset-bottom,0px)}",
+    ".hubc-pied[hidden]{display:none}",
+    ".hubc-pied button{flex:1;border:none;background:none;font:700 11.5px system-ui,'Segoe UI',Arial,sans-serif;color:#7A3A00;padding:7px 2px 9px;cursor:pointer;min-height:56px}",
+    ".hubc-pied button i{display:block;font-style:normal;font-size:21px;line-height:1.2}",
+    "html.hubc-parent.hubc-accueil body{padding-bottom:84px}",
+    "@media print{.hubc-bar,.hubc-fond,.hubc-pied,.hubc-pas,.hubc-etat-accueil{display:none!important}html.hubc-avec-barre{padding-top:0!important}html.hubc-parent::after{display:none!important}}"
   ].join("");
 
   /* ---------- panneau ---------- */
@@ -131,13 +180,19 @@
     fond = document.createElement("div"); fond.className = "hubc-fond"; fond.setAttribute("role", "dialog"); fond.setAttribute("aria-modal", "true"); fond.setAttribute("aria-label", "Mode Parent");
     fond.innerHTML = "<div class=\"hubc-tete\"><b id=\"hubc-titre\">👨‍👩‍👧 Espace Parent</b><span class=\"hubc-actions\"><button class=\"hubc-x\" id=\"hubc-verrou\" title=\"Verrouiller l’Espace Parent\" aria-label=\"Verrouiller l’Espace Parent\" hidden>🔒</button><button class=\"hubc-x\" id=\"hubc-fermer\" aria-label=\"Fermer\">✕ Fermer</button></span></div>" +
       "<div class=\"hubc-boite\"><div id=\"hubc-corps\"></div></div>" +
-      "<nav class=\"hubc-nav\" id=\"hubc-nav\" hidden>" + ONGLETS_P.map(function (o) { return "<button type=\"button\" data-v=\"" + o.v + "\"><i>" + o.i + "</i>" + o.t + "</button>"; }).join("") + "</nav>";
+      "<nav class=\"hubc-nav\" id=\"hubc-nav\" hidden></nav>";
     document.body.appendChild(fond);
     corps = $("hubc-corps");
     $("hubc-fermer").onclick = fermer;
     $("hubc-verrou").onclick = function () { Parent.verrouiller(); };
-    Array.prototype.forEach.call(fond.querySelectorAll(".hubc-nav button"), function (b) { b.onclick = function () { afficher(b.getAttribute("data-v")); }; });
+    remplirNav();
     document.addEventListener("keydown", function (e) { if (e.key === "Escape") fermer(); });
+  }
+  function boutonsOnglets(l) { return l.map(function (o) { return "<button type=\"button\" data-v=\"" + o.v + "\"><i>" + o.i + "</i>" + o.t + "</button>"; }).join(""); }
+  function remplirNav() {
+    var nav = $("hubc-nav"); if (!nav) return;
+    nav.innerHTML = boutonsOnglets(ONGLETS_P);
+    Array.prototype.forEach.call(nav.querySelectorAll("button"), function (b) { b.onclick = function () { afficher(b.getAttribute("data-v")); }; });
   }
   var ONGLETS_P = [
     { v: "resume", i: "🏠", t: "Résumé", titre: "🏠 Résumé de la semaine" },
@@ -155,7 +210,7 @@
     Array.prototype.forEach.call(fond.querySelectorAll(".hubc-nav button"), function (b) { b.classList.toggle("on", b.getAttribute("data-v") === v); });
     var bx = fond.querySelector(".hubc-boite"); if (bx) bx.scrollTop = 0;
   }
-  function fermer() { if (fond) fond.classList.remove("on"); deconnecterParentSiBesoin(); }
+  function fermer() { if (fond) fond.classList.remove("on"); }   /* v2.0 : le compte parent Firebase reste ouvert jusqu'au verrouillage */
   function ongletsAncien(v) {
     return "<div class=\"hubc-onglets\"><button class=\"hubc-o" + (v === "historique" ? " on" : "") + "\" id=\"hubc-t1\">📊 Historique</button><button class=\"hubc-o" + (v === "rapport" ? " on" : "") + "\" id=\"hubc-t3\">📋 Rapport</button><button class=\"hubc-o" + (v === "reglages" ? " on" : "") + "\" id=\"hubc-t2\">⚙️ Réglages</button></div>";
   }
@@ -170,7 +225,9 @@
     if (v === "oubli") { entete(v); return vueOubli(); }
     if (!Parent.actif()) { entete("saisir"); return vueSaisir(); }
     if (!ONGLETS_P.some(function (o) { return o.v === v; })) v = "enfants";
-    ecrire(K_ONG, v); entete(v);
+    if (v !== "jeu") ecrire(K_ONG, v);
+    entete(v); geste();
+    if (v === "jeu") { try { corps.innerHTML = ""; ongletJeu.rendre(corps); } catch (e) { console.warn("Onglet Ce jeu", e); corps.innerHTML = "<p class=\"hubc-note\">Les réglages de ce jeu n’ont pas pu s’afficher.</p>"; } return; }
     if (v === "resume") return vueResume();
     if (v === "enfants") return vueEnfants();
     if (v === "reglages") return vueReglages();
@@ -189,7 +246,7 @@
       var a = $("hubc-c1").value, b = $("hubc-c2").value;
       if (a.length < 4) return msg("Le code doit avoir au moins 4 caractères.");
       if (a !== b) return msg("Les deux codes sont différents.");
-      ecrire(K_CODE, { h: hacher(a) }); activer(); afficher(dernier());
+      ecrire(K_CODE, { h: hacher(a) }); activer(); apresDeverrouillage();
     };
   }
   function vueSaisir() {
@@ -200,7 +257,7 @@
       var reste = Math.ceil((bloque - Date.now()) / 1000);
       if (reste > 0) return msg("Trop d'essais : attends " + reste + " secondes.");
       var c = lire(K_CODE, null);
-      if (c && hacher($("hubc-c1").value) === c.h) { erreurs = 0; activer(); afficher(dernier()); return; }
+      if (c && hacher($("hubc-c1").value) === c.h) { erreurs = 0; activer(); apresDeverrouillage(); return; }
       erreurs++;
       if (erreurs >= 3) { erreurs = 0; bloque = Date.now() + 30000; msg("3 erreurs : attends 30 secondes."); } else msg("Code incorrect.");
     };
@@ -219,7 +276,7 @@
       "<input id=\"hubc-c1\" type=\"password\" inputmode=\"numeric\" autocomplete=\"off\" placeholder=\"Nouveau code\">" +
       "<input id=\"hubc-c2\" type=\"password\" inputmode=\"numeric\" autocomplete=\"off\" placeholder=\"Répète le nouveau code\">" +
       "<div class=\"hubc-msg\" id=\"hubc-msg\"></div><button class=\"hubc-b\" id=\"hubc-ok\">Changer le code</button></div>" +
-      "<div id=\"hubc-compte\"></div><p class=\"hubc-note\">Version hub-commun " + VERSION + " · enfants et résultats : Firebase (partagés entre appareils) + copie sur cet appareil.</p>";
+      "<div id=\"hubc-compte\"></div><p class=\"hubc-note\">🔒 Le Mode Parent se verrouille tout seul après " + (DELAI / 60000) + " minutes sans geste.</p><p class=\"hubc-note\">Version hub-commun " + VERSION + " · enfants et résultats : Firebase (partagés entre appareils) + copie sur cet appareil.</p>";
     brancherOnglets();
     $("hubc-ok").onclick = function () {
       var a = $("hubc-c1").value, b = $("hubc-c2").value;
@@ -437,8 +494,93 @@
   };
 
   /* ---------- barre du haut ---------- */
-  var cadenas = null;
-  function majCadenas() { if (cadenas) { var on = Parent.actif(); cadenas.className = "hubc-btn hubc-cadenas" + (on ? " on" : ""); cadenas.innerHTML = (on ? "🔓" : "🔒") + "<span>Parent</span>"; } }
+  var cadenas = null, quitter = null, barre = null, pied = null, etatAccueil = null;
+  function minutesRestantes() { return Math.max(1, Math.ceil((DELAI - (Date.now() - dernierGeste())) / 60000)); }
+  function majCadenas() {
+    if (!cadenas) return;
+    var on = Parent.actif();
+    cadenas.className = "hubc-btn hubc-cadenas" + (on ? " on" : "");
+    /* structure fixe (icône + libellé) : seul le texte change, le bouton sous le doigt n'est jamais remplacé */
+    if (!cadenas.querySelector(".hubc-lib")) cadenas.innerHTML = "<span class=\"hubc-ic\" aria-hidden=\"true\"></span><span class=\"hubc-lib\"></span>";
+    var ic = on ? "🔓" : "🔒", lib = on ? "Parent · " + minutesRestantes() + " min" : "Parent";
+    var eIc = cadenas.querySelector(".hubc-ic"), eLib = cadenas.querySelector(".hubc-lib");
+    if (eIc.textContent !== ic) eIc.textContent = ic;
+    if (eLib.textContent !== lib) eLib.textContent = lib;
+    cadenas.setAttribute("aria-label", on ? "Mode Parent actif, verrouillage dans " + minutesRestantes() + " minutes : ouvrir l’Espace Parent" : "Mode Parent");
+    if (quitter) quitter.hidden = !on;
+    if (barre) barre.classList.toggle("parent", on);
+  }
+  /* v2.0 : tout ce qui montre que le Mode Parent est actif */
+  function majModeParent() {
+    var on = !!cadenas && Parent.actif();
+    document.documentElement.classList.toggle("hubc-parent", on);
+    majCadenas();
+    if (estHubPage) { majPied(on); majEtatAccueil(); }
+  }
+  function majPied(on) {
+    if (!pied) {
+      if (!on) return;
+      pied = document.createElement("nav"); pied.className = "hubc-pied"; pied.setAttribute("aria-label", "Espace Parent");
+      document.body.appendChild(pied);
+    }
+    pied.innerHTML = boutonsOnglets(ONGLETS_P.filter(function (o) { return o.v !== "jeu"; }));
+    Array.prototype.forEach.call(pied.querySelectorAll("button"), function (b) { b.onclick = function () { Parent.ouvrir(b.getAttribute("data-v")); }; });
+    pied.hidden = !on;
+  }
+  function majEtatAccueil() {
+    var on = !!cadenas && Parent.actif();
+    if (!on) { if (etatAccueil) etatAccueil.hidden = true; return; }
+    if (!etatAccueil) {
+      etatAccueil = document.createElement("div"); etatAccueil.className = "hubc-etat-accueil"; etatAccueil.setAttribute("role", "status");
+      var cible = $("contenu") || document.body;
+      cible.insertBefore(etatAccueil, cible.firstChild);
+    }
+    etatAccueil.hidden = false;
+    var e = texteEtat(), n = cfgJoueurs().joueurs.length;
+    var t = n ? "✏️ Touche le prénom sous un jeu pour le montrer ou le cacher. " + e.t : "👥 Ajoute d’abord tes enfants (bouton « Enfants » en bas). En attendant, tout le monde voit tous les jeux.";
+    etatAccueil.className = "hubc-etat-accueil" + (n && e.c === "ok" ? " ok" : "");
+    etatAccueil.innerHTML = "<span>" + esc(t) + "</span>" + (!estParentFb() && location.protocol !== "file:" && n ? "<button type=\"button\" id=\"hubc-cx-accueil\">Se connecter</button>" : "");
+    var b = $("hubc-cx-accueil"); if (b) b.onclick = function () { Parent.ouvrir("reglages"); };
+  }
+  /* v2.0 : pastilles des enfants sous chaque tuile de l'accueil */
+  function basculerJeu(href, id) {
+    var c = cfgJoueurs();
+    var a = c.attributions.filter(function (x) { return x.href === href; })[0];
+    if (!a) { a = { href: href, joueurs: c.joueurs.map(function (y) { return y.id; }) }; c.attributions.push(a); }   /* 1er réglage : on part de « tous » */
+    var k = a.joueurs.indexOf(id); if (k >= 0) a.joueurs.splice(k, 1); else a.joueurs.push(id);
+    sauver(c);
+    return a.joueurs.indexOf(id) >= 0;
+  }
+  function remplirPastilles(p, href, titre) {
+    var cfg = cfgJoueurs(); p.innerHTML = "";
+    if (!cfg.joueurs.length) { p.innerHTML = "<span class=\"hubc-pa-vide\">Visible par tous</span>"; return; }
+    cfg.joueurs.forEach(function (j) {
+      var on = aLeJeu(cfg, href, j.id), b = document.createElement("button");
+      b.type = "button"; b.className = "hubc-pa" + (on ? "" : " off"); b.setAttribute("role", "switch"); b.setAttribute("aria-checked", on ? "true" : "false");
+      b.setAttribute("aria-label", titre + " : " + j.nom + (on ? " le voit" : " ne le voit pas"));
+      b.textContent = (j.emoji || "🙂") + " " + j.nom;
+      b.onclick = function (ev) { ev.preventDefault(); ev.stopPropagation(); geste(); basculerJeu(href, j.id); remplirPastilles(p, href, titre); };
+      p.appendChild(b);
+    });
+  }
+  function decorerAccueil(zone) {
+    if (!zone || !cadenas || !Parent.actif()) return;
+    Array.prototype.forEach.call(zone.querySelectorAll("a.tuile"), function (a) {
+      if (a.parentNode && a.parentNode.classList.contains("hubc-tuile-case")) return;
+      var href = a.getAttribute("href"), titre = a.getAttribute("data-nom") || href;
+      var c = document.createElement("div"); c.className = "hubc-tuile-case";
+      a.parentNode.insertBefore(c, a); c.appendChild(a);
+      var p = document.createElement("div"); p.className = "hubc-pas"; c.appendChild(p);
+      remplirPastilles(p, href, titre);
+    });
+  }
+  /* v2.0 : verrouillage automatique ; un geste (toucher, clavier) repousse le délai */
+  var dernierEnreg = 0;
+  function surGeste() { if (!Parent.actif()) return; var t = Date.now(); if (t - dernierEnreg > 5000) { dernierEnreg = t; geste(); majCadenas(); } }
+  function surveiller() {
+    try { if (sessionStorage.getItem(K_SESS) === "1" && expire()) { Parent.verrouiller(); return; } } catch (e) {}
+    majCadenas();
+  }
   function decalerFixes() {
     /* elements deja fixes pres du haut de la page (ex. 14 px) : on les descend sous la barre */
     var H = document.querySelector(".hubc-bar").offsetHeight, els = document.body.querySelectorAll("*");
@@ -457,22 +599,30 @@
     var propre = (mode === "propre" || mode === "aucun") || (mode === "auto" && /Mode Parent/i.test(document.documentElement.textContent));
     construire();
     var estHub = /(^|\/)(index\.html)?$/.test(location.pathname);
+    estHubPage = estHub;
+    if (estHub) document.documentElement.classList.add("hubc-accueil");
     /* anciens liens vers le hub (ex. « 🏠 Accueil ») : remplaces par le bouton Retour de la barre */
     if (!estHub) {
       var anciens = document.querySelectorAll("a[href=\"index.html\"],a[href=\"./index.html\"]");
       for (var i = 0; i < anciens.length; i++) anciens[i].style.display = "none";
     }
     var bar = document.createElement("div"); bar.className = "hubc-bar"; bar.setAttribute("role", "navigation"); bar.setAttribute("aria-label", "Navigation du hub");
+    barre = bar;
     if (estHub) {
-      var t = document.createElement("span"); t.className = "hubc-titre"; t.textContent = "🚀 Mes jeux pour apprendre"; bar.appendChild(t);
+      var t = document.createElement("span"); t.className = "hubc-titre"; t.textContent = "🚀 Ça dit quoi ?"; bar.appendChild(t);
     } else {
-      var a = document.createElement("a"); a.className = "hubc-btn hubc-retour"; a.href = "index.html"; a.title = "Retour au hub Mes jeux pour apprendre"; a.setAttribute("aria-label", "Retour aux jeux");
+      var a = document.createElement("a"); a.className = "hubc-btn hubc-retour"; a.href = "index.html"; a.title = "Retour au hub Ça dit quoi ?"; a.setAttribute("aria-label", "Retour aux jeux");
       a.innerHTML = "⬅<span>Retour<span class=\"hubc-long\"> aux jeux</span></span>"; bar.appendChild(a);
     }
     if (!propre) {
+      var droite = document.createElement("span"); droite.className = "hubc-droite";
       cadenas = document.createElement("button"); cadenas.type = "button"; cadenas.setAttribute("aria-label", "Mode Parent");
       cadenas.onclick = function () { Parent.ouvrir(); };
-      bar.appendChild(cadenas); majCadenas();
+      quitter = document.createElement("button"); quitter.type = "button"; quitter.className = "hubc-btn hubc-quitter"; quitter.textContent = "Quitter"; quitter.hidden = true;
+      quitter.setAttribute("aria-label", "Quitter le Mode Parent");
+      quitter.onclick = function () { Parent.verrouiller(); };
+      droite.appendChild(cadenas); droite.appendChild(quitter);
+      bar.appendChild(droite); majCadenas();
     } else if (!estHub) {
       var vide = document.createElement("span"); bar.appendChild(vide);
     }
@@ -482,6 +632,13 @@
     var cs = getComputedStyle(document.body);
     if (Math.abs(parseFloat(cs.minHeight) - window.innerHeight) < 2) document.body.style.minHeight = "calc(100vh - var(--hubc-h))";
     decalerFixes();
+    if (cadenas) {
+      ["pointerdown", "keydown", "touchstart", "wheel"].forEach(function (ev) { document.addEventListener(ev, surGeste, { capture: true, passive: true }); });
+      setInterval(surveiller, 15000);
+      document.addEventListener("visibilitychange", function () { if (!document.hidden) surveiller(); });
+      surveiller();
+    }
+    emit();   /* v2.0 : l'accueil se redessine selon l'état du Mode Parent */
   }
 
   /* ---------- joueurs centralises (v1.3) ----------
@@ -674,7 +831,7 @@
     }).catch(function (e) { console.warn("Mise à jour de la liste Quiz / Chrono impossible", e); })
       .then(function () { classeEnCours = false; });
   }
-  function majEtatEnfants() { var z = $("hubc-etat"); if (!z) return; var e = texteEtat(); z.className = "hubc-etat " + e.c; z.textContent = e.t; var cx = $("hubc-cx-enf"); if (cx) cx.hidden = estParentFb() || location.protocol === "file:"; }
+  function majEtatEnfants() { if (estHubPage) majEtatAccueil(); var z = $("hubc-etat"); if (!z) return; var e = texteEtat(); z.className = "hubc-etat " + e.c; z.textContent = e.t; var cx = $("hubc-cx-enf"); if (cx) cx.hidden = estParentFb() || location.protocol === "file:"; }
   function aLeJeu(cfg, href, id) {
     var a = cfg.attributions.filter(function (x) { return x.href === href; })[0];
     return !a || a.joueurs.indexOf(id) >= 0;
@@ -751,12 +908,8 @@
     });
     Array.prototype.forEach.call(corps.querySelectorAll(".hubc-jeu"), function (b) {
       b.onclick = function () {
-        var c = cfgJoueurs(), href = b.getAttribute("data-href");
-        var a = c.attributions.filter(function (x) { return x.href === href; })[0];
-        if (!a) { a = { href: href, joueurs: c.joueurs.map(function (y) { return y.id; }) }; c.attributions.push(a); }   /* 1er réglage : on part de « tous » */
-        var k = a.joueurs.indexOf(j.id); if (k >= 0) a.joueurs.splice(k, 1); else a.joueurs.push(j.id);
-        sauver(c);
-        var on = a.joueurs.indexOf(j.id) >= 0; b.setAttribute("aria-checked", on ? "true" : "false");
+        var on = basculerJeu(b.getAttribute("data-href"), j.id), c = cfgJoueurs();
+        b.setAttribute("aria-checked", on ? "true" : "false");
         var cat2 = catalogue(), n = 0, tot = 0;
         if (cat2) cat2.tools.forEach(function (t) { if (t.esp === "e") { tot++; if (aLeJeu(c, t.href, j.id)) n++; } });
         var p = corps.querySelector(".hubc-note[style]"); if (p) p.textContent = n + " jeu" + (n > 1 ? "x" : "") + " sur " + tot + " pour " + j.nom;
