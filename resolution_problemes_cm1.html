@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <!--
   Résolution de problèmes — CM1/CM2
+  v2.0 (20/12/2026) : Mode Parent unique — le bouton « Parent » du hub (compte parent en ligne) ouvre l’Espace Parent
+                      commun ; le Mode Parent de ce jeu est dans l’onglet « Ce jeu » ; plus de code propre au jeu.
   v1.9 (05/12/2026) : joueurs et résultats centralisés — l’enfant choisi sur l’accueil du hub (HubJoueur) est reconnu
                       et va directement au choix du thème ; chaque session est envoyée à l’historique du hub
                       (HubHistorique → Firebase). Hors du hub : fonctionnement inchangé.
@@ -13,6 +15,7 @@
 <html lang="fr">
 <head>
 <meta charset="UTF-8">
+<meta name="hub-parent" content="partage">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1">
 <title>Résolution de problèmes — CM1</title>
 <style>
@@ -498,7 +501,7 @@
     <button class="btn btn-ghost" onclick="allerEcranAccueil()">← Quitter le Mode Parent</button>
   </section>
 
-  <footer class="pied">Outil Résolution de problèmes — CM1/CM2 · v1.8 · fonctionne hors-ligne, aucune donnée envoyée sur internet</footer>
+  <footer class="pied">Outil Résolution de problèmes — CM1/CM2 · v2.0 · fonctionne hors-ligne ; les sessions sont aussi envoyées aux résultats de l’Espace Parent</footer>
 </div>
 
 <!-- MODALE AIDE -->
@@ -1288,7 +1291,7 @@ function terminerSession(){
   try{
     if(window.HubHistorique){
       const pb = etat.problemes;
-      window.HubHistorique.enregistrer({ outil:"resolution_problemes_cm1", titre:"Résolution de problèmes", version:"v1.9",
+      window.HubHistorique.enregistrer({ outil:"resolution_problemes_cm1", titre:"Résolution de problèmes", version:"v2.0",
         joueur: etat.elevePrenom || "joueur", score: score, total: pb.length,
         dureeSec: pb.reduce((t, it) => t + (it.tempsSec || 0), 0), theme: etat.themeChoisi, niveau: etat.niveauChoisi,
         competences: [
@@ -1591,5 +1594,29 @@ window.addEventListener("load", function(){
 </script>
 <!-- hub-commun v1.0 : bouton Mes jeux + Mode Parent partage -->
 <script src="hub-commun.js"></script>
+<!-- v2.0 : Mode Parent unique — le bouton « Parent » du hub ouvre l’Espace Parent commun ; les réglages de ce jeu y sont dans l’onglet « Ce jeu » -->
+<script>
+(function(){
+  "use strict";
+  if(!window.HubParent || !window.HubParent.ajouterOnglet) return;   /* sans le hub : l'ancien Mode Parent reste inchangé */
+  var st = document.createElement("style");
+  st.textContent = ".voile,#toast-global{z-index:2147483646!important}";   /* modales et messages au-dessus de l'Espace Parent */
+  document.head.appendChild(st);
+  Array.prototype.forEach.call(document.querySelectorAll("[onclick='ouvrirPortailProf()']"), function(b){ b.style.display = "none"; });
+  var ecran = document.getElementById("screen-prof"), carte = ecran && ecran.querySelector(".carte");
+  if(!carte) return;
+  var h2 = carte.querySelector("h2"); if(h2) h2.style.display = "none";
+  /* le code de ce jeu est remplacé par le compte parent du hub */
+  var nc = document.getElementById("input-nouveau-code");
+  if(nc){ var l = nc.previousElementSibling; if(l && l.classList.contains("lbl")) l.style.display = "none"; nc.style.display = "none"; }
+  Array.prototype.forEach.call(carte.querySelectorAll("[onclick='changerCodeProf()']"), function(b){ b.style.display = "none"; });
+  Array.prototype.forEach.call(ecran.querySelectorAll("button"), function(b){ if(/Quitter le Mode Parent/.test(b.textContent)) b.style.display = "none"; });
+  window.HubParent.ajouterOnglet({ titre: "Résolution de problèmes", icone: "🧮", rendre: function(zone){
+    zone.appendChild(carte);
+    try { changerOngletProf(etat.ongletProfActif || "autorisations"); } catch(e) { try { changerOngletProf("autorisations"); } catch(e2) {} }
+  }});
+  window.ouvrirPortailProf = function(){ window.HubParent.ouvrir(); };
+})();
+</script>
 </body>
 </html>
