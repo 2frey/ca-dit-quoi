@@ -3,10 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="hub-parent" content="propre">
+<meta name="hub-parent" content="partage">
 <meta name="hub" content='{"titre":"Expressions imagées","texte":"Avoir un poil dans la main, prendre la mouche… Trouve le sens des 11 expressions de la leçon !","emoji":"💬","couleur":"violet","section":"lecons","etiquette":"Français","bouton":"▶ Jouer"}'>
-<title>Expressions imagées — Le Défi · v1.3</title>
-<!-- v1.3 (05/12/2026) : joueurs et résultats centralisés — l’enfant choisi sur l’accueil du hub (HubJoueur) est reconnu
+<title>Expressions imagées — Le Défi · v1.4</title>
+<!-- v1.4 (20/12/2026) : Mode Parent unique — le bouton « Parent » du hub (compte parent en ligne) ouvre l’Espace Parent commun ;
+     le Mode Parent de ce jeu est dans l’onglet « Ce jeu » ; plus de code propre au jeu.
+     v1.3 (05/12/2026) : joueurs et résultats centralisés — l’enfant choisi sur l’accueil du hub (HubJoueur) est reconnu
      et sélectionné automatiquement ; chaque partie est envoyée à l’historique du hub (HubHistorique → Firebase). -->
 <style>
 :root{--bg:#FFF8EC;--card:#fff;--ink:#2B2D42;--pri:#5B4BDB;--pri2:#8E7FF5;--ok:#2BA84A;--okbg:#E3F7E8;--ko:#D9822B;--kobg:#FFF1DE;--mut:#6F7491;--sun:#FFC93C;--line:#E6E1F5}
@@ -167,7 +169,7 @@ footer{text-align:center;color:var(--mut);font-size:.8rem;padding:10px}
  </div>
 </section>
 </main>
-<footer>Expressions imagées — Le Défi · v1.3 · leçons du 20 septembre (7) et du 27 novembre 2026 (8)</footer>
+<footer>Expressions imagées — Le Défi · v1.4 · leçons du 20 septembre (7) et du 27 novembre 2026 (8)</footer>
 
 <div class="print-zone" id="printFiche"></div>
 <div class="print-zone" id="printRapport"></div>
@@ -491,5 +493,29 @@ window.addEventListener('load',()=>{
 });
 </script>
 <script src="hub-commun.js"></script>
+<!-- v1.4 : Mode Parent unique — le bouton « Parent » du hub ouvre l’Espace Parent commun ; les réglages de ce jeu y sont dans l’onglet « Ce jeu » -->
+<script>
+(function(){
+  "use strict";
+  if(!window.HubParent || !window.HubParent.ajouterOnglet) return;   /* sans le hub : l'ancien Mode Parent reste inchangé */
+  var st = document.createElement("style");
+  st.textContent = ".modal-bg,.toast{z-index:2147483646!important}#btnParent,#btnQuitParent{display:none!important}";   /* modales et messages au-dessus de l'Espace Parent */
+  document.head.appendChild(st);
+  var ecran = document.getElementById("sParent"), carte = ecran && ecran.querySelector(".card");
+  if(!carte) return;
+  var h2 = carte.querySelector("h2"); if(h2) h2.style.display = "none";
+  /* le code de ce jeu est remplacé par le compte parent du hub : on masque « Changer le code » à chaque affichage */
+  var masquerCode = function(){ var b = document.getElementById("chg"); if(b && b.parentNode) b.parentNode.style.display = "none"; };
+  new MutationObserver(masquerCode).observe(carte, { childList: true, subtree: true });
+  window.HubParent.ajouterOnglet({ titre: "Expressions imagées", icone: "💬", rendre: function(zone){
+    zone.appendChild(carte);
+    try { renderParent(); } catch(e) {}
+    masquerCode();
+  }});
+  var b = document.getElementById("btnParent");
+  if(b) b.onclick = function(){ window.HubParent.ouvrir(); };
+  window.openParent = function(){ window.HubParent.ouvrir(); };
+})();
+</script>
 </body>
 </html>

@@ -4,6 +4,9 @@
   HISTORIQUE DES VERSIONS
   | Version | Date       | Modifications                                                          |
   |---------|------------|------------------------------------------------------------------------|
+  | 1.2     | 2026-12-20 | Mode Parent unique : le bouton « Parent » du hub (compte parent en      |
+  |         |            | ligne) ouvre l’Espace Parent commun ; le Mode Parent de ce jeu est dans |
+  |         |            | l’onglet « Ce jeu » ; plus de code propre au jeu.                       |
   | 1.1     | 2026-12-05 | Joueurs et résultats centralisés : l’enfant choisi sur l’accueil du    |
   |         |            | hub (HubJoueur) est reconnu et va directement à la carte ; chaque      |
   |         |            | mission est envoyée à l’historique du hub (HubHistorique → Firebase).  |
@@ -20,6 +23,7 @@
 <html lang="fr">
 <head>
 <meta charset="UTF-8">
+<meta name="hub-parent" content="partage">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="color-scheme" content="light">
 <title>English Quest — Révision du test n°6</title>
@@ -300,7 +304,7 @@
 <div class="barre-haut">
   <a class="btn-retour" id="lien-retour" href="index.html">← Retour</a>
   <span class="titre-barre">English Quest</span>
-  <span class="badge-version" id="badge-version">v1.1</span>
+  <span class="badge-version" id="badge-version">v1.2</span>
 </div>
 
 <main class="app">
@@ -436,7 +440,7 @@
           <button type="button" class="btn btn-sec" data-act="exporter">📤 Exporter (JSON)</button>
           <button type="button" class="btn btn-danger" data-act="reinit">🗑️ Tout réinitialiser</button>
         </div>
-        <p class="sous" style="display:block; margin-top:12px; font-size:13px;">Les données restent sur cet appareil (aucun envoi sur internet).</p>
+        <p class="sous" style="display:block; margin-top:12px; font-size:13px;">Les joueurs de ce jeu restent sur cet appareil ; chaque mission est aussi envoyée aux résultats de l’Espace Parent.</p>
       </div>
     </div>
     <button type="button" class="btn btn-ghost" data-act="quitterParent">← Quitter le Mode Parent</button>
@@ -470,7 +474,7 @@
 (function(){
 "use strict";
 
-var VERSION = "1.1";
+var VERSION = "1.2";
 var NB = "\u00A0";
 
 /* ======================================================================
@@ -1250,5 +1254,44 @@ window.addEventListener("load",function(){
 </script>
 <!-- hub-commun v1.0 : bouton Mes jeux + Mode Parent partage -->
 <script src="hub-commun.js"></script>
+<!-- v1.2 : Mode Parent unique — le bouton « Parent » du hub ouvre l’Espace Parent commun ; les réglages de ce jeu y sont dans l’onglet « Ce jeu » -->
+<script>
+(function(){
+  "use strict";
+  if(!window.HubParent || !window.HubParent.ajouterOnglet) return;   /* sans le hub : l'ancien Mode Parent reste inchangé */
+  var st = document.createElement("style");
+  st.textContent = ".voile,#toast{z-index:2147483646!important}.lien-parent{display:none!important}";   /* modales et messages au-dessus de l'Espace Parent */
+  document.head.appendChild(st);
+  var ecran = document.getElementById("s-parent"), carte = ecran && ecran.querySelector(".carte-blanche");
+  if(!carte) return;
+  var h2 = carte.querySelector("h2"); if(h2) h2.style.display = "none";
+  /* le code de ce jeu est remplacé par le compte parent du hub */
+  var cc = carte.querySelector("[data-act='changerCode']");
+  if(cc){ var r = cc.closest(".rang"); if(r){ var l = r.previousElementSibling; if(l && l.classList.contains("lbl")) l.style.display = "none"; r.style.display = "none"; } }
+  Array.prototype.forEach.call(ecran.querySelectorAll("[data-act='quitterParent']"), function(b){ b.style.display = "none"; });
+  var fond = function(){ return document.querySelector(".hubc-fond"); };
+  /* les boutons du jeu passent avant la gestion habituelle des clics (phase de capture) */
+  document.addEventListener("click", function(e){
+    var el = e.target.closest && e.target.closest("[data-act]"); if(!el) return;
+    var a = el.getAttribute("data-act");
+    if(a === "versParent"){ e.stopPropagation(); e.preventDefault(); window.HubParent.ouvrir(); return; }
+    /* la carte n'est plus dans #s-parent : on bascule ici ses rubriques (le jeu remplit leur contenu) */
+    if(a === "onglet" && carte.contains(el)){ var v = el.getAttribute("data-o"); Array.prototype.forEach.call(carte.querySelectorAll(".sous-ecran"), function(d){ d.classList.toggle("actif", d.id === "p-" + v); }); }
+    /* impression : l'aperçu s'affiche sur la page, on referme l'Espace Parent le temps de l'aperçu */
+    if((a === "imprimerFiche" || a === "imprimerCorrige") && carte.closest(".hubc-fond")){ var f = fond(); if(f) f.classList.remove("on"); window.__ceJeuImpression = true; }
+  }, true);
+  document.addEventListener("click", function(e){
+    var el = e.target.closest && e.target.closest("[data-act='fermerImpression']"); if(!el || !window.__ceJeuImpression) return;
+    window.__ceJeuImpression = false;
+    var sp = document.getElementById("s-parent");
+    if(sp && sp.classList.contains("actif")){ var q = document.createElement("button"); q.setAttribute("data-act", "quitterParent"); q.hidden = true; document.body.appendChild(q); q.click(); q.remove(); }   /* écran parent vide : retour à l'écran du joueur */
+    window.HubParent.ouvrir("jeu");
+  });
+  window.HubParent.ajouterOnglet({ titre: "English Quest", icone: "🇬🇧", rendre: function(zone){
+    zone.appendChild(carte);
+    var o = carte.querySelector(".onglet.actif") || carte.querySelector(".onglet"); if(o) o.click();
+  }});
+})();
+</script>
 </body>
 </html>
