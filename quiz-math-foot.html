@@ -1,5 +1,11 @@
 <!DOCTYPE html>
-<!-- Quiz Math Foot - Version 18.14 (joueurs centralisés avec l’accueil du hub) - 05/12/2026
+<!-- Quiz Math Foot - Version 18.15 (Mode Parent unique du hub) - 20/12/2026
+     v18.15 : le bouton « Parent » du hub (compte parent en ligne, connexion partagée avec hub-commun.js v2.3) remplace
+     le bouton MODE PARENT et l’écran de connexion du jeu ; onglet « ⚽ Ce jeu » dans l’Espace Parent ; « Gérer la liste
+     des joueurs » retiré (les enfants se gèrent dans l’onglet Enfants du hub) ; le jeu ne déconnecte plus le compte ;
+     chaque partie est aussi envoyée aux Résultats de l’Espace Parent (HubHistorique) ; les 3 confirm() deviennent des
+     fenêtres dessinées dans la page. Hors du hub : fonctionnement inchangé (sauf les fenêtres de confirmation).
+     Version précédente : 18.14 (joueurs centralisés avec l’accueil du hub) - 05/12/2026
      v18.14 : l’enfant choisi sur l’accueil du hub (hub-commun.js / HubJoueur, Firebase hub/joueurs) est reconnu :
      son profil est ouvert directement, sans écran de choix du joueur. La liste « classe/liste » est tenue à jour
      par l’Espace Parent du hub (hub-commun.js v1.6). Hors du hub : fonctionnement inchangé.
@@ -107,6 +113,7 @@
 <html lang="fr">
 <head>
 <meta charset="UTF-8">
+<meta name="hub-parent" content="partage">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Quiz Math Foot</title>
 <style>
@@ -736,7 +743,7 @@
         <button class="secondary no-print" onclick="afficherModeProf()">RETOUR</button>
     </div>
 
-    <div class="footer-version">Quiz Math Foot — v18.14 <span id="statut-connexion">🔄 connexion…</span></div>
+    <div class="footer-version">Quiz Math Foot — v18.15 <span id="statut-connexion">🔄 connexion…</span></div>
 </div>
 
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
@@ -1500,6 +1507,13 @@ function enregistrerResultat(signature, tablesLabel, count, scoreObtenu, total, 
     const toutRapide = historiqueReponses.length > 0 && nbReponsesRapides === historiqueReponses.length;
 
     u.history.push({ date: new Date().toISOString(), signature, tablesLabel, count, score: scoreObtenu, total, temps: tempsSec, sansFaute, toutRapide, objectifDuJour: objectifDuJourAvant, evaluationTentative, details: historiqueReponses.slice() });
+    // v18.15 : partie aussi envoyée aux Résultats de l'Espace Parent du hub (centralisés dans Firebase)
+    try {
+        if (window.HubHistorique) window.HubHistorique.enregistrer({ outil: 'quiz-math-foot', titre: 'Quiz Math Foot', version: 'v18.15',
+            joueur: utilisateurCourant, score: scoreObtenu, total: total, mode: tablesLabel, tempsSec: tempsSec,
+            competences: [{ label: 'Tables de multiplication (' + tablesLabel + ')', ok: scoreObtenu, n: total }],
+            aRevoir: historiqueReponses.filter(r => !r.correcte).map((r, k) => ({ q: k + 1, texte: r.a + ' × ' + r.b, reponse: String(r.donnee), correction: String(r.a * r.b) })) });
+    } catch (e) { console.warn('Résultats du hub indisponibles', e); }
 
     let nouveauRecord = false;
     let ancienRecord = null;
@@ -2059,12 +2073,32 @@ function ajouterEleveDepuisGestion() {
     construireGestionEleves();
 }
 
+// v18.15 : fenêtre de confirmation dessinée dans la page (remplace window.confirm, bloqué dans certains navigateurs)
+function demanderConfirmation(titre, texte, libelleOk, suite) {
+    const voile = document.createElement('div');
+    voile.style.cssText = 'position:fixed;inset:0;background:rgba(20,20,40,.55);z-index:2147483646;display:flex;align-items:center;justify-content:center;padding:16px;';
+    const carte = document.createElement('div');
+    carte.setAttribute('role', 'dialog'); carte.setAttribute('aria-modal', 'true');
+    carte.style.cssText = 'background:#fff;border-radius:16px;padding:20px;max-width:420px;width:100%;box-shadow:0 10px 30px rgba(0,0,0,.3);text-align:left;';
+    const h = document.createElement('h3'); h.textContent = titre; h.style.margin = '0 0 8px';
+    const p = document.createElement('p'); p.textContent = texte; p.style.cssText = 'margin:0 0 16px;color:#444;';
+    const non = document.createElement('button'); non.type = 'button'; non.className = 'secondary'; non.textContent = 'ANNULER';
+    const oui = document.createElement('button'); oui.type = 'button'; oui.className = libelleOk === 'SUPPRIMER' ? 'secondary bouton-danger' : 'main'; oui.textContent = libelleOk;
+    const fermer = () => { document.removeEventListener('keydown', clavier); voile.remove(); };
+    const clavier = (e) => { if (e.key === 'Escape') fermer(); };
+    non.onclick = fermer;
+    oui.onclick = () => { fermer(); suite(); };
+    carte.append(h, p, oui, non); voile.appendChild(carte); document.body.appendChild(voile);
+    document.addEventListener('keydown', clavier);
+    oui.focus();
+}
+
 function retirerEleveDeLaGestion(nom) {
-    const confirmation = window.confirm('Retirer ' + nom + ' de la liste de connexion ? Ses données restent conservées, il ne sera juste plus proposé sur l\'écran de connexion.');
-    if (!confirmation) return;
+    demanderConfirmation('Retirer ' + nom + ' ?', 'Ses données restent conservées, il ne sera juste plus proposé sur l\'écran de connexion.', 'RETIRER', () => {
     retirerEleveDeLaListeFirestore(nom);
     if (listeEleveAutorises) listeEleveAutorises = listeEleveAutorises.filter(n => n !== nom);
     construireGestionEleves();
+    });
 }
 
 function migrerEleveLocalVersLigne(nom) {
@@ -3039,13 +3073,13 @@ function supprimerContact(nom) {
 // ========================= GESTION DU PROFIL (v8.0) =========================
 function reinitialiserObjectif() {
     const nom = document.getElementById('analyse-nom').textContent;
-    const confirmation = window.confirm('Réinitialiser l\'objectif de ' + nom + ' à 7 tentatives par jour et remettre la série à 0 ? (les parties jouées restent conservées).');
-    if (!confirmation) return;
+    demanderConfirmation('Réinitialiser l\'objectif de ' + nom + ' ?', 'L\'objectif repasse à 7 tentatives par jour et la série à 0. Les parties jouées restent conservées.', 'RÉINITIALISER', () => {
     donnees.users[nom].tentativesRequises = TENTATIVES_INITIAL;
     donnees.users[nom].serieSansFauteQualifiants = 0;
     donnees.users[nom].dernierJourVerifie = dateStrLocale();
     sauvegarderDonnees(nom);
     afficherAnalyseEleve(nom);
+    });
 }
 
 // ========================= TABLES AUTORISÉES (v15.0) =========================
@@ -3084,14 +3118,14 @@ function exporterEleve() {
 
 function supprimerEleve() {
     const nom = document.getElementById('analyse-nom').textContent;
-    const confirmation = window.confirm('Supprimer définitivement le profil de ' + nom + ' ? Parties, records et badges seront perdus. Cette action est irréversible. Pense à exporter une sauvegarde avant si besoin.');
-    if (!confirmation) return;
+    demanderConfirmation('Supprimer le profil de ' + nom + ' ?', 'Parties, records et badges seront perdus définitivement. Pense à exporter une sauvegarde avant si besoin.', 'SUPPRIMER', () => {
     delete donnees.users[nom];
     supprimerEleveDeFirestore(nom);
     retirerEleveDeLaListeFirestore(nom);
     if (listeEleveAutorises) listeEleveAutorises = listeEleveAutorises.filter(n => n !== nom);
     sauvegarderDonnees();
     afficherModeProf();
+    });
 }
 
 // v18.7 : déclenche le sélecteur de fichiers par un vrai clic JS plutôt que par un <label for="">,
@@ -3169,7 +3203,9 @@ window.addEventListener('load', () => {
 // ========================= INITIALISATION =========================
 construireListeJoueurs();
 if (db) {
-    firebase.auth().signInAnonymously()
+    // v18.15 : on attend l'état de connexion ; une session déjà ouverte (ex. compte parent du hub) est gardée
+    new Promise(ok => { const stop = firebase.auth().onAuthStateChanged(u => { stop(); ok(u); }); })
+        .then(u => u ? null : firebase.auth().signInAnonymously())
         .then(() => {
             firebaseOK = true;
             majStatutConnexion('🟢 en ligne');
@@ -3188,5 +3224,42 @@ if (db) {
 
 <!-- hub-commun v1.0 : bouton Mes jeux + Mode Parent partage -->
 <script src="hub-commun.js"></script>
+<!-- v18.15 : Mode Parent unique — le bouton « Parent » du hub ouvre l’Espace Parent commun ; les écrans parent de ce jeu s’ouvrent depuis l’onglet « Ce jeu » -->
+<script>
+(function(){
+    "use strict";
+    if (!window.HubParent || !window.HubParent.ajouterOnglet) return;   /* sans le hub : l'ancien Mode Parent reste inchangé */
+    const st = document.createElement('style');
+    st.textContent = '#ecran-utilisateur [onclick="afficherModeProf()"],#ecran-utilisateur [onclick="afficherParametres()"],[onclick="afficherGestionEleves()"]{display:none!important}';
+    document.head.appendChild(st);
+    Array.prototype.forEach.call(document.querySelectorAll('#ecran-utilisateur p'), p => { if (/Gérer les joueurs/.test(p.textContent)) p.textContent = 'Ton prénom n’est pas dans la liste ? Demande à tes parents de t’ajouter.'; });
+    const fermerEspace = () => { const f = document.querySelector('.hubc-fond'); if (f) f.classList.remove('on'); };
+    const autorise = () => { try { return window.HubParent.actif() && estConnecteCommeProf(); } catch (e) { return false; } };
+    /* tout écran parent du jeu passe par le compte parent du hub */
+    ['afficherModeProf', 'afficherParametres', 'afficherPartiesParDate', 'afficherLectureRapportTous', 'afficherAnalyseEleve', 'afficherGestionEleves'].forEach(nom => {
+        const orig = window[nom]; if (typeof orig !== 'function') return;
+        window[nom] = function () { if (!autorise()) { window.HubParent.ouvrir('jeu'); return; } fermerEspace(); return orig.apply(this, arguments); };
+    });
+    window.afficherEcranConnexionProf = function () { window.HubParent.ouvrir('jeu'); };
+    window.revenirEnModeEleve = function () {};   /* c'est le bouton « Quitter » du hub qui déconnecte le compte */
+    const ECRANS_PARENT = ['ecran-connexion-prof', 'ecran-mode-prof', 'ecran-gestion-eleves', 'ecran-parties-par-date', 'ecran-detail-calculs', 'ecran-analyse-eleve', 'ecran-parametres', 'ecran-lecture-rapport'];
+    document.addEventListener('hub:parent', e => {
+        if (e.detail && e.detail.actif) return;
+        if (ECRANS_PARENT.some(id => { const el = document.getElementById(id); return el && !el.classList.contains('hidden'); })) changerDeJoueur();
+    });
+    window.HubParent.ajouterOnglet({ titre: 'Quiz Math Foot', icone: '⚽', rendre: function (zone) {
+        const actions = [
+            ['📊 Joueurs et analyses', () => window.afficherModeProf()],
+            ['📅 Parties par date', () => window.afficherPartiesParDate()],
+            ['🖨️ Lire / imprimer le rapport de tous les joueurs', () => window.afficherLectureRapportTous()],
+            ['📄 Télécharger le rapport de tous les joueurs', () => telechargerRapportTousLesEleves()],
+            ['📂 Importer un joueur (fichier .json)', () => { window.afficherModeProf(); if (autorise()) declencherImportEleve(); }],
+            ['⚙️ Paramètres (email, contacts)', () => window.afficherParametres()]
+        ];
+        zone.innerHTML = '<p class="hubc-note">Les écrans du jeu s’ouvrent en plein écran ; touche « Parent » en haut pour revenir ici. Les enfants se gèrent dans l’onglet « Enfants ».</p>';
+        actions.forEach(a => { const b = document.createElement('button'); b.type = 'button'; b.className = 'hubc-b sec'; b.style.textAlign = 'left'; b.textContent = a[0]; b.onclick = a[1]; zone.appendChild(b); });
+    }});
+})();
+</script>
 </body>
 </html>
