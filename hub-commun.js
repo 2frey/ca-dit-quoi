@@ -1,4 +1,4 @@
-/* hub-commun.js - VERSION 2.2 (2026-12-20)  [2.2 : UN SEUL bouton « Parent » : il demande directement le compte parent en ligne (email + mot de passe Firebase) ; plus de code parent sur l'appareil, plus de bouton « Se connecter » séparé ; sans internet, le Mode Parent ne s'ouvre pas ; 2.1 : nouveau nom du hub « Ça dit quoi ? » dans la barre du haut ; 2.0 : Mode Parent visible (barre ambre + cadre + minutes restantes + bouton Quitter), verrouillage automatique apres 5 min sans geste, edition des jeux de chaque enfant directement sur les tuiles de l'accueil (pastilles), barre d'acces a l'Espace Parent en bas de l'accueil, onglet « Ce jeu » pour les applis (HubParent.ajouterOnglet), compte parent Firebase deconnecte au verrouillage (et non plus a la fermeture du panneau) ; 1.6 : liste Quiz Math Foot / Chrono Devoirs (classe/liste) alignee sur les enfants du hub, renommages repercutes ; 1.5 : resultats centralises dans Firebase (collection « resultats »), lus par l'Espace Parent ; 1.4 : Espace Parent plein ecran, onglets en bas (Resume, Enfants, Resultats, Rapport, Reglages), enregistrement automatique ; 1.3 : joueurs centralises Firebase (HubJoueur) ; 1.2 : rapport pour analyse (HubRapport) ; lien d'evitement « Aller au contenu » respecte ; 1.1 : barre « Retour aux jeux »]
+/* hub-commun.js - VERSION 2.3 (2026-12-20)  [2.3 : connexion Firebase partagée avec un jeu qui a déjà ouvert le même projet (ex. Quiz Math Foot) : un seul compte parent connecté pour le hub et le jeu ; 2.2 : UN SEUL bouton « Parent » : il demande directement le compte parent en ligne (email + mot de passe Firebase) ; plus de code parent sur l'appareil, plus de bouton « Se connecter » séparé ; sans internet, le Mode Parent ne s'ouvre pas ; 2.1 : nouveau nom du hub « Ça dit quoi ? » dans la barre du haut ; 2.0 : Mode Parent visible (barre ambre + cadre + minutes restantes + bouton Quitter), verrouillage automatique apres 5 min sans geste, edition des jeux de chaque enfant directement sur les tuiles de l'accueil (pastilles), barre d'acces a l'Espace Parent en bas de l'accueil, onglet « Ce jeu » pour les applis (HubParent.ajouterOnglet), compte parent Firebase deconnecte au verrouillage (et non plus a la fermeture du panneau) ; 1.6 : liste Quiz Math Foot / Chrono Devoirs (classe/liste) alignee sur les enfants du hub, renommages repercutes ; 1.5 : resultats centralises dans Firebase (collection « resultats »), lus par l'Espace Parent ; 1.4 : Espace Parent plein ecran, onglets en bas (Resume, Enfants, Resultats, Rapport, Reglages), enregistrement automatique ; 1.3 : joueurs centralises Firebase (HubJoueur) ; 1.2 : rapport pour analyse (HubRapport) ; lien d'evitement « Aller au contenu » respecte ; 1.1 : barre « Retour aux jeux »]
    Partage entre tous les outils du hub « Ça dit quoi ? » (anciennement « Mes jeux pour apprendre ») :
    1. barre fixe en HAUT avec le bouton « ← Retour aux jeux » (retour au hub) ;
    2. Mode Parent partage (code) pour les outils qui n'ont pas leur propre Mode Parent ;
@@ -22,7 +22,7 @@
 (function () {
   "use strict";
   if (window.HubCommun) return;
-  var VERSION = "2.2";
+  var VERSION = "2.3";
   var K_HIST = "hub:historique", K_CODE = "hub:codeParent", K_SESS = "hub:parentActif", K_ONG = "hub:parentOnglet", K_RESTER = "hub:parentResterConnecte", K_CATA = "hub:catalogue", MAX = 500;
   var K_GESTE = "hub:parentDernierGeste", DELAI = 5 * 60000;   /* v2.0 : verrouillage automatique apres 5 min sans geste */
   var estHubPage = false, vueVoulue = null, ongletJeu = null;
@@ -708,6 +708,8 @@
     chargerFirebase().then(function () {
       var fb = window.firebase, app = null;
       for (var i = 0; i < fb.apps.length; i++) if (fb.apps[i].name === "hubc") app = fb.apps[i];
+      /* v2.3 : si le jeu a déjà ouvert le même projet Firebase, on partage sa connexion (un seul compte parent pour le hub et le jeu) */
+      if (!app) for (var k = 0; k < fb.apps.length; k++) { var o = fb.apps[k].options || {}; if (o.projectId === FB_CONFIG.projectId) { app = fb.apps[k]; break; } }
       if (!app) app = fb.initializeApp(FB_CONFIG, "hubc");
       var auth = app.auth(), db = app.firestore();
       fbAuth = auth; fbDb = db;
