@@ -1,4 +1,4 @@
-/* hub-commun.js - VERSION 2.1 (2026-12-14)  [2.1 : nouveau nom du hub « Ça dit quoi ? » dans la barre du haut ; 2.0 : Mode Parent visible (barre ambre + cadre + minutes restantes + bouton Quitter), verrouillage automatique apres 5 min sans geste, edition des jeux de chaque enfant directement sur les tuiles de l'accueil (pastilles), barre d'acces a l'Espace Parent en bas de l'accueil, onglet « Ce jeu » pour les applis (HubParent.ajouterOnglet), compte parent Firebase deconnecte au verrouillage (et non plus a la fermeture du panneau) ; 1.6 : liste Quiz Math Foot / Chrono Devoirs (classe/liste) alignee sur les enfants du hub, renommages repercutes ; 1.5 : resultats centralises dans Firebase (collection « resultats »), lus par l'Espace Parent ; 1.4 : Espace Parent plein ecran, onglets en bas (Resume, Enfants, Resultats, Rapport, Reglages), enregistrement automatique ; 1.3 : joueurs centralises Firebase (HubJoueur) ; 1.2 : rapport pour analyse (HubRapport) ; lien d'evitement « Aller au contenu » respecte ; 1.1 : barre « Retour aux jeux »]
+/* hub-commun.js - VERSION 2.2 (2026-12-20)  [2.2 : UN SEUL bouton « Parent » : il demande directement le compte parent en ligne (email + mot de passe Firebase) ; plus de code parent sur l'appareil, plus de bouton « Se connecter » séparé ; sans internet, le Mode Parent ne s'ouvre pas ; 2.1 : nouveau nom du hub « Ça dit quoi ? » dans la barre du haut ; 2.0 : Mode Parent visible (barre ambre + cadre + minutes restantes + bouton Quitter), verrouillage automatique apres 5 min sans geste, edition des jeux de chaque enfant directement sur les tuiles de l'accueil (pastilles), barre d'acces a l'Espace Parent en bas de l'accueil, onglet « Ce jeu » pour les applis (HubParent.ajouterOnglet), compte parent Firebase deconnecte au verrouillage (et non plus a la fermeture du panneau) ; 1.6 : liste Quiz Math Foot / Chrono Devoirs (classe/liste) alignee sur les enfants du hub, renommages repercutes ; 1.5 : resultats centralises dans Firebase (collection « resultats »), lus par l'Espace Parent ; 1.4 : Espace Parent plein ecran, onglets en bas (Resume, Enfants, Resultats, Rapport, Reglages), enregistrement automatique ; 1.3 : joueurs centralises Firebase (HubJoueur) ; 1.2 : rapport pour analyse (HubRapport) ; lien d'evitement « Aller au contenu » respecte ; 1.1 : barre « Retour aux jeux »]
    Partage entre tous les outils du hub « Ça dit quoi ? » (anciennement « Mes jeux pour apprendre ») :
    1. barre fixe en HAUT avec le bouton « ← Retour aux jeux » (retour au hub) ;
    2. Mode Parent partage (code) pour les outils qui n'ont pas leur propre Mode Parent ;
@@ -22,7 +22,7 @@
 (function () {
   "use strict";
   if (window.HubCommun) return;
-  var VERSION = "2.1";
+  var VERSION = "2.2";
   var K_HIST = "hub:historique", K_CODE = "hub:codeParent", K_SESS = "hub:parentActif", K_ONG = "hub:parentOnglet", K_RESTER = "hub:parentResterConnecte", K_CATA = "hub:catalogue", MAX = 500;
   var K_GESTE = "hub:parentDernierGeste", DELAI = 5 * 60000;   /* v2.0 : verrouillage automatique apres 5 min sans geste */
   var estHubPage = false, vueVoulue = null, ongletJeu = null;
@@ -75,8 +75,10 @@
     actif: function () { try { return sessionStorage.getItem(K_SESS) === "1" && !expire(); } catch (e) { return false; } },
     ouvrir: function (vue) {
       construire(); vueVoulue = vue || null;
-      var c = lire(K_CODE, null); if (vue) ecrire(K_ONG, vue);
-      if (!c) afficher("creer"); else if (!Parent.actif()) afficher("saisir"); else { geste(); afficher(vue || (ongletJeu ? "jeu" : dernier())); }
+      if (vue) ecrire(K_ONG, vue);
+      if (Parent.actif() && estParentFb()) { geste(); afficher(vue || (ongletJeu ? "jeu" : dernier())); return; }
+      if (estParentFb()) { activer(); apresDeverrouillage(); return; }   /* v2.2 : déjà connecté (« Rester connecté ») : on ouvre directement */
+      afficher("connexion");
     },
     verrouiller: function () { try { sessionStorage.removeItem(K_SESS); sessionStorage.removeItem(K_GESTE); } catch (e) {} fermer(); emit(); deconnecterParentSiBesoin(); },
     /* v2.0 : une appli ajoute son onglet « Ce jeu » dans l'Espace Parent commun au lieu d'avoir son propre Mode Parent.
@@ -92,9 +94,10 @@
     decorerAccueil: function (zone) { decorerAccueil(zone); },
     delaiMinutes: DELAI / 60000
   };
+  supprimer(K_CODE);   /* v2.2 : l'ancien code parent n'est plus utilisé */
   function activer() { try { sessionStorage.setItem(K_SESS, "1"); sessionStorage.setItem(K_GESTE, String(Date.now())); } catch (e) {} emit(); }
   function apresDeverrouillage() {
-    if (!Parent.actif()) { afficher("saisir"); msg("Ce navigateur bloque le Mode Parent (stockage de session désactivé, souvent en navigation privée)."); return; }
+    if (!Parent.actif()) { construire(); fond.classList.add("on"); entete("connexion"); corps.innerHTML = "<p class=\"hubc-msg\">Ce navigateur bloque le Mode Parent (stockage de session désactivé, souvent en navigation privée).</p>"; return; }
     if (estHubPage && !vueVoulue) fermer(); else afficher(vueVoulue || (ongletJeu ? "jeu" : dernier()));
   }
 
@@ -220,10 +223,8 @@
 
   function afficher(v) {
     construire(); fond.classList.add("on");
-    if (v === "creer") { entete(v); return vueCreer(); }
-    if (v === "saisir") { entete(v); return vueSaisir(); }
-    if (v === "oubli") { entete(v); return vueOubli(); }
-    if (!Parent.actif()) { entete("saisir"); return vueSaisir(); }
+    if (v === "connexion") { entete(v); return vueConnexion(); }
+    if (!Parent.actif()) { entete("connexion"); return vueConnexion(); }
     if (!ONGLETS_P.some(function (o) { return o.v === v; })) v = "enfants";
     if (v !== "jeu") ecrire(K_ONG, v);
     entete(v); geste();
@@ -236,54 +237,44 @@
   }
   function msg(t) { var m = $("hubc-msg"); if (m) m.textContent = t; }
 
-  function vueCreer() {
-    corps.innerHTML = "<p>Choisis un <b>code parent</b> (4 chiffres ou plus). Il protège l'historique des évaluations.</p>" +
-      "<input id=\"hubc-c1\" type=\"password\" inputmode=\"numeric\" autocomplete=\"off\" placeholder=\"Code\">" +
-      "<input id=\"hubc-c2\" type=\"password\" inputmode=\"numeric\" autocomplete=\"off\" placeholder=\"Répète le code\">" +
-      "<div class=\"hubc-msg\" id=\"hubc-msg\"></div><button class=\"hubc-b\" id=\"hubc-ok\">Créer le code</button>";
-    $("hubc-c1").focus();
-    $("hubc-ok").onclick = function () {
-      var a = $("hubc-c1").value, b = $("hubc-c2").value;
-      if (a.length < 4) return msg("Le code doit avoir au moins 4 caractères.");
-      if (a !== b) return msg("Les deux codes sont différents.");
-      ecrire(K_CODE, { h: hacher(a) }); activer(); apresDeverrouillage();
-    };
-  }
-  function vueSaisir() {
-    corps.innerHTML = "<p>Entre le code parent.</p><input id=\"hubc-c1\" type=\"password\" inputmode=\"numeric\" autocomplete=\"off\" placeholder=\"Code parent\">" +
-      "<div class=\"hubc-msg\" id=\"hubc-msg\"></div><button class=\"hubc-b\" id=\"hubc-ok\">Valider</button><br><button class=\"hubc-lien\" id=\"hubc-oubli\">Code oublié ?</button>";
-    $("hubc-c1").focus();
+  /* v2.2 : un seul accès au Mode Parent = le compte parent en ligne (Firebase). Pas de code sur l'appareil. */
+  function vueConnexion() {
+    if (location.protocol === "file:") {
+      corps.innerHTML = "<p>📴 Le Mode Parent s’ouvre seulement sur le site en ligne (compte parent).</p><p class=\"hubc-note\">Ce fichier est ouvert directement depuis l’appareil : ouvre le hub par son adresse internet.</p>";
+      return;
+    }
+    if (estParentFb()) { activer(); apresDeverrouillage(); return; }
+    var rester = !!lire(K_RESTER, false);
+    corps.innerHTML = "<p>Connecte-toi avec le <b>compte parent</b>.</p>" +
+      "<input type=\"email\" id=\"hubc-mail\" placeholder=\"parent@exemple.fr\" autocomplete=\"username\">" +
+      "<div style=\"display:flex;gap:6px;align-items:center\"><input type=\"password\" id=\"hubc-mdp\" placeholder=\"Mot de passe\" autocomplete=\"current-password\" style=\"flex:1\"><button type=\"button\" class=\"hubc-x\" id=\"hubc-oeil\" aria-label=\"Afficher le mot de passe\">👁️</button></div>" +
+      "<label class=\"hubc-case\"><input type=\"checkbox\" id=\"hubc-rester\"" + (rester ? " checked" : "") + "> <span>Rester connecté sur cet appareil (seulement sur <b>ton</b> téléphone)</span></label>" +
+      "<div class=\"hubc-msg\" id=\"hubc-msg\"></div><button class=\"hubc-b\" id=\"hubc-ok\">Ouvrir le Mode Parent</button>";
+    $("hubc-mail").focus();
+    $("hubc-oeil").onclick = function () { var c = $("hubc-mdp"); c.type = c.type === "password" ? "text" : "password"; };
     var go = function () {
-      var reste = Math.ceil((bloque - Date.now()) / 1000);
-      if (reste > 0) return msg("Trop d'essais : attends " + reste + " secondes.");
-      var c = lire(K_CODE, null);
-      if (c && hacher($("hubc-c1").value) === c.h) { erreurs = 0; activer(); apresDeverrouillage(); return; }
-      erreurs++;
-      if (erreurs >= 3) { erreurs = 0; bloque = Date.now() + 30000; msg("3 erreurs : attends 30 secondes."); } else msg("Code incorrect.");
+      var mail = $("hubc-mail").value.trim(), mdp = $("hubc-mdp").value, garder = $("hubc-rester").checked;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) return msg("📴 Pas de connexion internet : le Mode Parent ne peut pas s’ouvrir.");
+      if (!fbAuth) return msg("Connexion à Firebase en cours… réessaie dans quelques secondes.");
+      if (estParentFb()) { activer(); apresDeverrouillage(); return; }
+      if (!mail || !mdp) return msg("Renseigne l’email et le mot de passe du compte parent.");
+      msg("Connexion…"); ecrire(K_RESTER, garder);
+      var P = window.firebase.auth.Auth.Persistence;
+      fbAuth.setPersistence(garder ? P.LOCAL : P.SESSION).then(function () { return fbAuth.signInWithEmailAndPassword(mail, mdp); }).then(function () {
+        ecouterJoueurs(); ecouterResultats(); envoyer(); envoyerResultats();
+        activer(); apresDeverrouillage();
+      }).catch(function (e) {
+        var c = e && e.code;
+        msg((c === "auth/invalid-credential" || c === "auth/wrong-password" || c === "auth/user-not-found") ? "Email ou mot de passe incorrect." :
+          (c === "auth/network-request-failed" ? "📴 Pas de connexion internet : le Mode Parent ne peut pas s’ouvrir." : "Connexion impossible (" + c + ")."));
+      });
     };
     $("hubc-ok").onclick = go;
-    $("hubc-c1").onkeydown = function (e) { if (e.key === "Enter") go(); };
-    $("hubc-oubli").onclick = function () { afficher("oubli"); };
-  }
-  function vueOubli() {
-    corps.innerHTML = "<p><b>Code oublié ?</b> La seule solution est d'<b>effacer le code ET tout l'historique</b> de cet appareil. C'est définitif.</p>" +
-      "<button class=\"hubc-b danger\" id=\"hubc-oui\">Oui, tout effacer</button><button class=\"hubc-b sec\" id=\"hubc-non\">Annuler</button>";
-    $("hubc-oui").onclick = function () { supprimer(K_CODE); Hist.effacer(); try { sessionStorage.removeItem(K_SESS); } catch (e) {} emit(); vueCreer(); };
-    $("hubc-non").onclick = function () { vueSaisir(); };
+    $("hubc-mdp").onkeydown = function (e) { if (e.key === "Enter") go(); };
   }
   function vueReglages() {
-    corps.innerHTML = "<div class=\"hubc-carte\"><h3>Code parent</h3>" +
-      "<input id=\"hubc-c1\" type=\"password\" inputmode=\"numeric\" autocomplete=\"off\" placeholder=\"Nouveau code\">" +
-      "<input id=\"hubc-c2\" type=\"password\" inputmode=\"numeric\" autocomplete=\"off\" placeholder=\"Répète le nouveau code\">" +
-      "<div class=\"hubc-msg\" id=\"hubc-msg\"></div><button class=\"hubc-b\" id=\"hubc-ok\">Changer le code</button></div>" +
-      "<div id=\"hubc-compte\"></div><p class=\"hubc-note\">🔒 Le Mode Parent se verrouille tout seul après " + (DELAI / 60000) + " minutes sans geste.</p><p class=\"hubc-note\">Version hub-commun " + VERSION + " · enfants et résultats : Firebase (partagés entre appareils) + copie sur cet appareil.</p>";
+    corps.innerHTML = "<div id=\"hubc-compte\"></div><p class=\"hubc-note\">🔒 Le Mode Parent se verrouille tout seul après " + (DELAI / 60000) + " minutes sans geste.</p><p class=\"hubc-note\">Version hub-commun " + VERSION + " · enfants et résultats : Firebase (partagés entre appareils) + copie sur cet appareil.</p>";
     brancherOnglets();
-    $("hubc-ok").onclick = function () {
-      var a = $("hubc-c1").value, b = $("hubc-c2").value;
-      if (a.length < 4) return msg("Le code doit avoir au moins 4 caractères.");
-      if (a !== b) return msg("Les deux codes sont différents.");
-      ecrire(K_CODE, { h: hacher(a) }); $("hubc-c1").value = ""; $("hubc-c2").value = ""; msg(""); corps.querySelector(".hubc-msg").style.color = "#1b7a3d"; msg("✅ Code modifié.");
-    };
     rendreCompte($("hubc-compte"), function () { vueReglages(); });
   }
   function statut(c) { var p = c.n ? c.ok / c.n : 0; return p >= 0.75 ? "✅" : (p >= 0.5 ? "🟡" : "🌱"); }
@@ -539,8 +530,7 @@
     var e = texteEtat(), n = cfgJoueurs().joueurs.length;
     var t = n ? "✏️ Touche le prénom sous un jeu pour le montrer ou le cacher. " + e.t : "👥 Ajoute d’abord tes enfants (bouton « Enfants » en bas). En attendant, tout le monde voit tous les jeux.";
     etatAccueil.className = "hubc-etat-accueil" + (n && e.c === "ok" ? " ok" : "");
-    etatAccueil.innerHTML = "<span>" + esc(t) + "</span>" + (!estParentFb() && location.protocol !== "file:" && n ? "<button type=\"button\" id=\"hubc-cx-accueil\">Se connecter</button>" : "");
-    var b = $("hubc-cx-accueil"); if (b) b.onclick = function () { Parent.ouvrir("reglages"); };
+    etatAccueil.innerHTML = "<span>" + esc(t) + "</span>";   /* v2.2 : plus de bouton « Se connecter » séparé */
   }
   /* v2.0 : pastilles des enfants sous chaque tuile de l'accueil */
   function basculerJeu(href, id) {
@@ -735,7 +725,9 @@
       };
       var stop = auth.onAuthStateChanged(function (u) {
         stop();
-        if (u) { ecouterJoueurs(); ecouterResultats(); envoyerResultats(); synchroClasse(); }
+        if (u && !u.isAnonymous) { ecouterJoueurs(); ecouterResultats(); envoyerResultats(); synchroClasse(); return; }
+        if (Parent.actif()) Parent.verrouiller();   /* v2.2 : pas de compte parent connecté = pas de Mode Parent */
+        if (u) { ecouterJoueurs(); envoyerResultats(); }
         else auth.signInAnonymously().then(function () { ecouterJoueurs(); envoyerResultats(); }).catch(function (e) { fbEtat = "hors-ligne"; console.warn("HubJoueur : connexion impossible", e); });
       });
     }).catch(function (e) { fbEtat = "hors-ligne"; console.warn("HubJoueur", e); });
@@ -878,7 +870,7 @@
     corps.innerHTML = h;
     majEtatEnfants();
     var zcx = $("hubc-cx-enf");
-    if (zcx && !estParentFb() && location.protocol !== "file:") rendreCompte(zcx, vueEnfants, true);
+    if (zcx) zcx.hidden = true;   /* v2.2 : le Mode Parent ouvert = compte parent déjà connecté */
     Array.prototype.forEach.call(corps.querySelectorAll("[data-enf]"), function (b) { b.onclick = function () { enfantSel = b.getAttribute("data-enf"); confirmSuppr = null; vueEnfants(); }; });
     $("hubc-ajout").onclick = function () {
       var c = cfgJoueurs(), k = c.joueurs.length + 1, nom = "Enfant " + k;
@@ -994,16 +986,16 @@
     var u = fbAuth && fbAuth.currentUser, rester = !!lire(K_RESTER, false);
     if (estParentFb()) {
       zone.innerHTML = "<div class=\"hubc-carte\"><h3>Compte parent</h3><p class=\"hubc-ok\">✅ Connecté : les changements sont partagés et tu vois les résultats de tous les appareils.</p>" + (Hist.enAttente() ? "<p class=\"hubc-note\">⏳ " + Hist.enAttente() + " résultat(s) de cet appareil en attente d’envoi.</p>" : "") + "" +
-        "<label class=\"hubc-case\"><input type=\"checkbox\" id=\"hubc-rester\"" + (rester ? " checked" : "") + "> Rester connecté sur cet appareil (à cocher seulement sur <b>ton</b> téléphone)</label>" +
+        "<label class=\"hubc-case\"><input type=\"checkbox\" id=\"hubc-rester\"" + (rester ? " checked" : "") + "> <span>Rester connecté sur cet appareil (à cocher seulement sur <b>ton</b> téléphone)</span></label>" +
         "<button class=\"hubc-b sec\" id=\"hubc-deco\">Se déconnecter</button></div>";
       $("hubc-rester").onchange = function () { ecrire(K_RESTER, this.checked); };
-      $("hubc-deco").onclick = function () { deconnecterParent().then(apres); };
+      $("hubc-deco").onclick = function () { ecrire(K_RESTER, false); deconnecterParent().then(function () { Parent.verrouiller(); }); };   /* v2.2 : se déconnecter = quitter le Mode Parent */
       return;
     }
     zone.innerHTML = "<div class=\"hubc-carte\"><h3>Compte parent</h3>" + (compact ? "" : "<p class=\"hubc-note\">Pour partager la liste des enfants avec tous les appareils.</p>") +
       "<input type=\"email\" id=\"hubc-mail\" placeholder=\"parent@exemple.fr\" autocomplete=\"username\">" +
       "<input type=\"password\" id=\"hubc-mdp\" placeholder=\"Mot de passe\" autocomplete=\"current-password\">" +
-      "<label class=\"hubc-case\"><input type=\"checkbox\" id=\"hubc-rester\"" + (rester ? " checked" : "") + "> Rester connecté sur cet appareil (seulement sur <b>ton</b> téléphone)</label>" +
+      "<label class=\"hubc-case\"><input type=\"checkbox\" id=\"hubc-rester\"" + (rester ? " checked" : "") + "> <span>Rester connecté sur cet appareil (seulement sur <b>ton</b> téléphone)</span></label>" +
       "<div class=\"hubc-msg\" id=\"hubc-cxmsg\"></div><button class=\"hubc-b\" id=\"hubc-cx\">Se connecter</button></div>";
     if (!fbAuth) { $("hubc-cxmsg").textContent = "Connexion à Firebase en cours… réessaie dans quelques secondes."; }
     $("hubc-cx").onclick = function () {
